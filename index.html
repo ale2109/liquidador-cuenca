@@ -1,0 +1,581 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Convierte el reporte Costos x Reserva de Serene al formato de liquidación detallada por servicio y calcula el descuento pactado con cada agencia.">
+<meta name="color-scheme" content="light dark">
+<title>Liquidador Cuenca</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+:root{
+  --bg:#F7F5F2; --surface:#FFFFFF; --surface-2:#F1EDEA;
+  --ink:#221C22; --ink-2:#5B525A; --ink-3:#8A8189;
+  --rule:#E2DCD9; --rule-strong:#C9C1BD;
+  --accent:#C21E63; --accent-ink:#FFFFFF; --accent-soft:#FBE9F0;
+  --ok:#1F6B45; --ok-soft:#E4F1EA;
+  --warn:#9A5A00; --warn-soft:#FBEEDA;
+  --bad:#A32020; --bad-soft:#FBE6E6;
+  --shadow:0 1px 2px rgba(34,28,34,.06), 0 8px 24px -12px rgba(34,28,34,.18);
+  --display:"Archivo","Helvetica Neue",Arial,sans-serif;
+  --body:"IBM Plex Sans",system-ui,-apple-system,Segoe UI,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#171316; --surface:#201B20; --surface-2:#282229;
+    --ink:#EFE9ED; --ink-2:#B4A9B1; --ink-3:#877D86;
+    --rule:#332C33; --rule-strong:#4A414A;
+    --accent:#F2679A; --accent-ink:#2A0A18; --accent-soft:#3A1E2B;
+    --ok:#6FCF9B; --ok-soft:#1E3629;
+    --warn:#E8B25F; --warn-soft:#3A2D16;
+    --bad:#F08A8A; --bad-soft:#3A1F1F;
+    --shadow:0 1px 2px rgba(0,0,0,.5), 0 8px 24px -12px rgba(0,0,0,.7);
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#171316; --surface:#201B20; --surface-2:#282229;
+  --ink:#EFE9ED; --ink-2:#B4A9B1; --ink-3:#877D86;
+  --rule:#332C33; --rule-strong:#4A414A;
+  --accent:#F2679A; --accent-ink:#2A0A18; --accent-soft:#3A1E2B;
+  --ok:#6FCF9B; --ok-soft:#1E3629;
+  --warn:#E8B25F; --warn-soft:#3A2D16;
+  --bad:#F08A8A; --bad-soft:#3A1F1F;
+  --shadow:0 1px 2px rgba(0,0,0,.5), 0 8px 24px -12px rgba(0,0,0,.7);
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--body);font-size:15px;line-height:1.55;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1180px;margin:0 auto;padding:36px 28px 120px}
+h1,h2,h3{font-family:var(--display);text-wrap:balance;margin:0}
+.eyebrow{font-family:var(--display);font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-3)}
+.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+
+/* header */
+header{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:20px;padding-bottom:20px;border-bottom:2px solid var(--ink)}
+header h1{font-size:31px;font-weight:700;letter-spacing:-.02em;line-height:1.1}
+header p{margin:6px 0 0;color:var(--ink-2);max-width:56ch;font-size:14px}
+.formula{font-family:var(--mono);font-size:12.5px;background:var(--surface-2);border:1px solid var(--rule);padding:9px 13px;color:var(--ink-2);white-space:nowrap}
+.formula b{color:var(--accent);font-weight:600}
+
+section{margin-top:34px}
+.sec-head{display:flex;align-items:baseline;gap:12px;margin-bottom:14px}
+.sec-head h2{font-size:15px;font-weight:600;letter-spacing:.01em}
+.sec-head .hint{font-size:13px;color:var(--ink-3)}
+.step{width:20px;height:20px;flex:none;background:var(--ink);color:var(--bg);font-family:var(--mono);font-size:11px;font-weight:600;display:grid;place-items:center;transform:translateY(2px)}
+
+/* drops */
+.drops{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+.drop{background:var(--surface);border:1.5px dashed var(--rule-strong);padding:18px 20px;display:flex;flex-direction:column;gap:6px;cursor:pointer;transition:border-color .15s,background .15s}
+.drop:hover,.drop:focus-visible{border-color:var(--accent);background:var(--accent-soft)}
+.drop:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.drop.filled{border-style:solid;border-color:var(--ok);background:var(--ok-soft)}
+.drop .t{font-family:var(--display);font-weight:600;font-size:14.5px;display:flex;align-items:center;gap:8px}
+.drop .d{font-size:13px;color:var(--ink-2)}
+.drop .f{font-family:var(--mono);font-size:12px;color:var(--ok);word-break:break-all}
+.tag{font-family:var(--display);font-size:10px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;padding:2px 6px;border:1px solid currentColor;color:var(--ink-3)}
+.tag.req{color:var(--accent)}
+
+/* params */
+.params{display:flex;flex-wrap:wrap;gap:22px;align-items:flex-end;background:var(--surface);border:1px solid var(--rule);padding:16px 20px}
+.field{display:flex;flex-direction:column;gap:5px}
+.field label{font-family:var(--display);font-size:11px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3)}
+.field input,.field select{font-family:var(--body);font-size:14px;color:var(--ink);background:var(--bg);border:1px solid var(--rule-strong);padding:7px 10px;min-width:130px}
+.field input:focus,.field select:focus{outline:2px solid var(--accent);outline-offset:1px;border-color:var(--accent)}
+.field.pct input{width:80px;min-width:0;font-family:var(--mono);text-align:right}
+.check{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--ink-2);padding-bottom:7px}
+.check input{width:16px;height:16px;accent-color:var(--accent)}
+
+/* summary */
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule)}
+.tile{background:var(--surface);padding:14px 16px}
+.tile .k{font-family:var(--display);font-size:10.5px;font-weight:600;letter-spacing:.11em;text-transform:uppercase;color:var(--ink-3)}
+.tile .v{font-family:var(--mono);font-size:22px;font-weight:500;margin-top:3px;letter-spacing:-.02em}
+.tile .s{font-size:12px;color:var(--ink-3)}
+.tile.hi .v{color:var(--accent)}
+
+/* checks */
+.checks{display:flex;flex-direction:column;gap:0;border:1px solid var(--rule);background:var(--surface)}
+.chk{display:flex;gap:12px;align-items:flex-start;padding:11px 16px;border-bottom:1px solid var(--rule);font-size:13.5px}
+.chk:last-child{border-bottom:0}
+.chk .dot{width:8px;height:8px;flex:none;border-radius:50%;margin-top:7px}
+.chk.ok .dot{background:var(--ok)} .chk.warn .dot{background:var(--warn)} .chk.bad .dot{background:var(--bad)}
+.chk .txt strong{font-weight:600}
+.chk .txt span{color:var(--ink-2)}
+.chk .txt code{font-family:var(--mono);font-size:12.5px;background:var(--surface-2);padding:1px 5px}
+
+/* table */
+.tablebox{border:1px solid var(--rule);background:var(--surface);box-shadow:var(--shadow);overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13px;min-width:1050px}
+th{font-family:var(--display);font-size:10.5px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-2);text-align:left;padding:10px 11px;background:var(--surface-2);border-bottom:1.5px solid var(--rule-strong);white-space:nowrap;position:sticky;top:0}
+td{padding:8px 11px;border-bottom:1px solid var(--rule);vertical-align:top}
+tbody tr:last-child td{border-bottom:0}
+td.n{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+td.c{font-family:var(--mono);font-size:12.5px;white-space:nowrap}
+td.svc{min-width:210px}
+td.empty{color:var(--ink-3);font-style:italic}
+tbody tr:hover td{background:var(--surface-2)}
+tr.sep td{height:12px;padding:0;background:var(--surface-2);border-bottom:1px solid var(--rule)}
+tbody tr.sep:hover td{background:var(--surface-2)}
+.rowcount{font-size:13px;color:var(--ink-3);margin-top:8px}
+
+/* action bar */
+.bar{position:sticky;bottom:0;margin-top:28px;background:var(--surface);border:1px solid var(--rule);border-top:2px solid var(--ink);padding:14px 20px;display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between;box-shadow:0 -6px 20px -14px rgba(0,0,0,.4)}
+.bar .st{font-size:13.5px;color:var(--ink-2)}
+button.go{font-family:var(--display);font-size:14px;font-weight:600;letter-spacing:.02em;background:var(--accent);color:var(--accent-ink);border:0;padding:11px 22px;cursor:pointer;transition:opacity .15s}
+button.go:hover{opacity:.88}
+button.go:disabled{background:var(--rule-strong);color:var(--ink-3);cursor:not-allowed}
+button.go:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+button.ghost{font-family:var(--body);font-size:13px;background:none;border:0;color:var(--ink-3);text-decoration:underline;cursor:pointer;padding:0}
+button.ghost:hover{color:var(--accent)}
+
+.banner{background:var(--warn-soft);border-left:3px solid var(--warn);padding:11px 16px;font-size:13.5px;color:var(--ink);margin-bottom:14px}
+.banner b{font-weight:600}
+.err{background:var(--bad-soft);border-left:3px solid var(--bad);padding:11px 16px;font-size:13.5px;margin-top:12px}
+footer{margin-top:44px;padding-top:18px;border-top:1px solid var(--rule);font-size:12.5px;color:var(--ink-3);display:flex;flex-wrap:wrap;gap:8px 24px}
+footer code{font-family:var(--mono);font-size:12px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+@media(max-width:640px){.wrap{padding:24px 16px 110px}header h1{font-size:25px}.formula{white-space:normal}}
+</style>
+<style>
+img{max-width:100%}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div>
+    <div class="eyebrow">Cuenca del Plata · Administración</div>
+    <h1>Liquidador Cuenca</h1>
+    <p>Convierte el reporte <b>Costos&nbsp;x&nbsp;Reserva</b> de Serene al formato de liquidación por servicio que piden las agencias, y calcula el descuento pactado.</p>
+  </div>
+  <div class="formula">Total = Venta − Comisión + IvaVenta + Impuesto</div>
+</header>
+
+<section>
+  <div class="sec-head"><span class="step">1</span><h2>Cargar reportes</h2><span class="hint">Serene → CostosReservas → ícono verde de Excel</span></div>
+  <div class="drops">
+    <div class="drop" id="dropA" tabindex="0" role="button" aria-label="Cargar reporte Costos por Reserva">
+      <div class="t">Costos x Reserva <span class="tag req">Obligatorio</span></div>
+      <div class="d">Archivo <code>CostoReserva_ListtoList_…xlsx</code>. Una fila por servicio.</div>
+      <div class="f" id="fileA">Ningún archivo — se muestran datos de ejemplo</div>
+    </div>
+    <div class="drop" id="dropB" tabindex="0" role="button" aria-label="Cargar reporte de facturas">
+      <div class="t">Facturas Cliente <span class="tag">Opcional</span></div>
+      <div class="d">Completa el comprobante cruzando por reserva y moneda. También acepta <b>Saldo Cliente</b>.</div>
+      <div class="f" id="fileB">Sin cruce — la columna Comprobante queda vacía</div>
+    </div>
+  </div>
+  <input type="file" id="inA" accept=".xlsx,.xls" hidden>
+  <input type="file" id="inB" accept=".xlsx,.xls" hidden>
+  <div id="err"></div>
+</section>
+
+<section>
+  <div class="sec-head"><span class="step">2</span><h2>Parámetros</h2><span class="hint">El descuento se calcula sobre el total facturado de cada servicio</span></div>
+  <div class="params">
+    <div class="field"><label for="cli">Agencia</label>
+      <select id="cli"><option value="">Todas las del archivo</option></select></div>
+    <div class="field pct"><label for="pct">Descuento %</label>
+      <input type="number" id="pct" value="2" min="0" max="100" step="0.01"></div>
+    <div class="field"><label for="per">Período</label>
+      <input type="text" id="per" placeholder="Septiembre 2026"></div>
+    <label class="check"><input type="checkbox" id="split"> Una hoja por agencia</label>
+    <label class="check"><input type="checkbox" id="zeros"> Incluir servicios en cero</label>
+    <label class="check"><input type="checkbox" id="gap" checked> Separar reservas con fila en blanco</label>
+  </div>
+</section>
+
+<section>
+  <div class="sec-head"><span class="step">3</span><h2>Verificación</h2><span class="hint">Revisar antes de enviar</span></div>
+  <div class="tiles" id="tiles"></div>
+  <div style="height:14px"></div>
+  <div class="checks" id="checks"></div>
+</section>
+
+<section>
+  <div class="sec-head"><span class="step">4</span><h2>Vista previa</h2><span class="hint">Primeras filas del archivo a generar</span></div>
+  <div id="banner"></div>
+  <div class="tablebox"><table id="tbl"><thead></thead><tbody></tbody></table></div>
+  <div class="rowcount" id="rowcount"></div>
+</section>
+
+<div class="bar">
+  <div class="st" id="status"></div>
+  <div style="display:flex;gap:18px;align-items:center">
+    <button class="ghost" id="reset">Empezar de nuevo</button>
+    <button class="go" id="dl" disabled>Descargar Excel</button>
+  </div>
+</div>
+
+<footer>
+  <span><b>Monedas</b> &nbsp;<code>D</code>→ Total U$S &nbsp;<code>B</code>→ USD Billetes (DOB) &nbsp;<code>P</code>→ Total $ (ARS)</span>
+  <span><b>Hotel</b> &nbsp;fila <code>Tipo_Serv = HO</code> → cabecera, no ítem</span>
+  <span><b>Comprobante</b> &nbsp;<code>Tipo_Comp + Tipo_Fact + Sucursal + Numero</code></span>
+</footer>
+</div>
+
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const MON = { D:"TOTAL U$S", B:"USD BILLETES", P:"TOTAL $" };
+const state = { rows:null, comp:null, sample:true, fileA:"", fileB:"" };
+
+/* ---------- ejemplo embebido: reserva IP1457 (cliente SETOURS), verificada contra su liquidación ---------- */
+const SAMPLE = [
+ // Servicio, Moneda, Venta, Comision, IvaVenta, Impuesto, TipoServ
+ ["ALMUERZO EN COCAR C/ 01 BEB S/ALCOH + POSTRE","B",1008,0,0,0,"SE"],
+ ["EXC MACUCO SAFARI","B",845,-130,0,0,"SE"],
+ ["EXC SOBREVUELO 10 MIN","B",1120,32,0,0,"SE"],
+ ["WAIT STOP HELISUL -Vehiculo de Regreso desde Helisul","D",40,0,0,0,"EV"],
+ ["TRF OUT X IGU","D",1224,0,0,0,"SE"],
+ ["HOTEL MELIA","P",0,0,0,0,"HO"],
+ ["TRF IN PRIV IGR","D",1867.92,1520.4002,36.4802,0,"SE"],
+ ["ECOTASA","D",72,0,0,0,"SE"],
+ ["EXC CATARATAS ARGENTINAS PRIVADO","D",3583.9992,3388.5246,20.5254,0,"SE"],
+ ["ENTRADAS PARQUE NAC IGUAZU","B",960,192,0,0,"SE"],
+ ["EXC CATARATAS BRASILERAS PRIVADO","D",704,88,0,0,"SE"],
+ ["ENTRADAS PARQUE BRASILERO","D",624,0,0,0,"SE"]
+].map(r => ({
+  Rva:"IP1457", Rva_Agcia:"LGBB101345", ApePaxTitular:"IS 19 2026 V",
+  Can_adu:24, Can_chd:0, Can_inf:0,
+  Fecha_In:new Date(2026,7,10), Fecha_Out:new Date(2026,7,12),
+  Servicio:r[0], Moneda:r[1], Venta:r[2], Comision:r[3], IvaVenta:r[4], Impuesto:r[5],
+  Tipo_Serv:r[6], NombreCliente:"SETOURS S A"
+}));
+
+/* ---------- helpers ---------- */
+const txt = v => (v===null||v===undefined) ? "" : String(v).trim();
+const num = v => { const n = parseFloat(v); return isNaN(n) ? 0 : n; };
+const r2  = n => Math.round(n*100)/100;
+const fmt = n => (n===null||n===undefined||n==="") ? "" : n.toLocaleString("es-AR",{minimumFractionDigits:2,maximumFractionDigits:2});
+const dstr = d => d instanceof Date ? String(d.getDate()).padStart(2,"0")+"/"+String(d.getMonth()+1).padStart(2,"0")+"/"+d.getFullYear() : txt(d);
+
+function readSheet(file, cb){
+  const fr = new FileReader();
+  fr.onload = e => {
+    try{
+      const wb = XLSX.read(new Uint8Array(e.target.result), {type:"array", cellDates:true});
+      const ws = wb.Sheets[wb.SheetNames[0]];
+      cb(null, XLSX.utils.sheet_to_json(ws, {defval:null}));
+    }catch(ex){ cb(ex); }
+  };
+  fr.onerror = () => cb(new Error("No se pudo leer el archivo."));
+  fr.readAsArrayBuffer(file);
+}
+
+function showError(msg){
+  $("#err").innerHTML = msg ? '<div class="err">'+msg+'</div>' : "";
+}
+
+/* ---------- núcleo: transformación ---------- */
+function build(){
+  const src  = state.rows || SAMPLE;
+  const pct  = num($("#pct").value)/100;
+  const cli  = $("#cli").value;
+  const keepZeros = $("#zeros").checked;
+
+  const rows = src.filter(r => !cli || txt(r.NombreCliente)===cli);
+
+  // hotel de cabecera: primera fila HO de cada reserva, por fecha
+  const hotel = {}, hotelCount = {};
+  rows.slice().sort((a,b)=>(a.Fecha_In||0)-(b.Fecha_In||0)).forEach(r=>{
+    if(txt(r.Tipo_Serv)==="HO"){
+      const k = txt(r.Rva);
+      if(!hotel[k]) hotel[k] = txt(r.Servicio);
+      hotelCount[k] = (hotelCount[k]||0)+1;
+    }
+  });
+
+  const out = [], issues = { badMon:new Set(), noHotel:new Set(), multiHotel:[], noComp:new Set(), zeroed:0 };
+  const totals = { P:0, D:0, B:0 }, byRva = {};
+
+  rows.sort((a,b)=> txt(a.Rva).localeCompare(txt(b.Rva)) || ((a.Fecha_In||0)-(b.Fecha_In||0)))
+      .forEach(r=>{
+    const tipo = txt(r.Tipo_Serv), rva = txt(r.Rva), mon = txt(r.Moneda).toUpperCase();
+    const total = r2(num(r.Venta) - num(r.Comision) + num(r.IvaVenta) + num(r.Impuesto));
+
+    if(tipo==="HO" && total===0) return;                 // alojamiento referencial
+    if(total===0 && !keepZeros){ issues.zeroed++; return; }
+
+    if(!MON[mon]) issues.badMon.add(mon||"(vacío)");
+    if(!hotel[rva]) issues.noHotel.add(rva);
+    if(hotelCount[rva]>1 && !issues.multiHotel.includes(rva)) issues.multiHotel.push(rva);
+
+    const comp = state.comp ? (state.comp[rva+"|"+mon] || "") : "";
+    if(state.comp && !comp) issues.noComp.add(rva);
+
+    const rec = {
+      "Ref.Cliente": txt(r.Rva_Agcia),
+      "Rva": rva,
+      "Pax": txt(r.ApePaxTitular),
+      "CANT PAX": num(r.Can_adu)+num(r.Can_chd)+num(r.Can_inf),
+      "Fec.In": r.Fecha_In instanceof Date ? r.Fecha_In : null,
+      "Fec.Out": r.Fecha_Out instanceof Date ? r.Fecha_Out : null,
+      "NOMBRE HTL": hotel[rva] || "",
+      "PKT": txt(r.Servicio),
+      "COMPROBANTE": comp,
+      "TOTAL $": mon==="P" ? total : null,
+      "TOTAL U$S": mon==="D" ? total : null,
+      "USD BILLETES": mon==="B" ? total : null,
+      "_desc": r2(total*pct),
+      "_neto": r2(total*(1-pct)),
+      "_agencia": txt(r.NombreCliente)
+    };
+    out.push(rec);
+    if(MON[mon]) totals[mon] += total;
+    byRva[rva] = (byRva[rva]||0) + total;
+  });
+
+  return { out, issues, totals, byRva, pct, agencias:[...new Set(rows.map(r=>txt(r.NombreCliente)).filter(Boolean))] };
+}
+
+/* ---------- render ---------- */
+function render(){
+  const m = build();
+  const pctLabel = "DESC " + (m.pct*100).toLocaleString("es-AR",{maximumFractionDigits:2}) + "%";
+  const nRva = Object.keys(m.byRva).length;
+
+  // tiles
+  $("#tiles").innerHTML = [
+    ['Servicios', m.out.length, nRva + (nRva===1?" reserva":" reservas"), false],
+    ['Total U$S', fmt(m.totals.D), 'moneda D', false],
+    ['USD Billetes', fmt(m.totals.B), 'moneda B (DOB)', false],
+    ['Total $', fmt(m.totals.P), 'moneda P (ARS)', false],
+    [pctLabel, fmt(r2((m.totals.D+m.totals.B+m.totals.P)*m.pct)), 'sobre el total facturado', true]
+  ].map(t => '<div class="tile'+(t[3]?' hi':'')+'"><div class="k">'+t[0]+'</div><div class="v">'+t[1]+'</div><div class="s">'+t[2]+'</div></div>').join("");
+
+  // checks
+  const c = [];
+  const push = (k,h,b) => c.push('<div class="chk '+k+'"><span class="dot"></span><div class="txt"><strong>'+h+'</strong> <span>'+b+'</span></div></div>');
+
+  if(state.sample) push("warn","Datos de ejemplo.","Es la reserva IP1457 de SETOURS, verificada contra su liquidación. Cargá tu reporte para trabajar con datos reales.");
+  else push("ok","Reporte cargado.", m.out.length+" servicios en "+nRva+(nRva===1?" reserva":" reservas")+".");
+
+  if(m.issues.badMon.size) push("bad","Moneda no reconocida: "+[...m.issues.badMon].join(", ")+".","Esos importes quedan fuera de las tres columnas. Verificá el código con administración.");
+  else push("ok","Monedas correctas.","Todos los servicios cayeron en D, B o P.");
+
+  if(!state.comp) push("warn","Comprobante sin completar.","Cargá el reporte Facturas Cliente para cruzarlo, o completá la columna a mano en el Excel.");
+  else if(state.compNoEmitidas) push("bad","Hay "+state.compNoEmitidas+" factura(s) sin emitir.","Una factura no emitida no tiene número. Emitilas en Serene y volvé a bajar el reporte — el número aparece solo.");
+  else if(m.issues.noComp.size) push("bad","Sin comprobante: "+[...m.issues.noComp].slice(0,6).join(", ")+(m.issues.noComp.size>6?" y "+(m.issues.noComp.size-6)+" más":"")+".","No se encontró factura emitida para esa reserva y moneda.");
+  else push("ok","Comprobantes cruzados.","Todas las filas tienen su número de factura.");
+
+  if(m.issues.noHotel.size) push("warn","Sin hotel: "+[...m.issues.noHotel].slice(0,6).join(", ")+".","Esas reservas no traen fila <code>Tipo_Serv = HO</code>.");
+  if(m.issues.multiHotel.length) push("warn","Más de un hotel: "+m.issues.multiHotel.join(", ")+".","Se tomó el primero por fecha de entrada.");
+  if(m.issues.zeroed) push("warn",m.issues.zeroed+" servicio(s) en cero, excluidos.","Marcá <em>Incluir servicios en cero</em> si tienen que figurar.");
+
+  push("ok","Control de totales.","La suma por reserva y moneda debe coincidir con el pie de cada liquidación. Cotejá al menos una antes de enviar.");
+  $("#checks").innerHTML = c.join("");
+
+  // tabla
+  const cols = ["Ref.Cliente","Rva","Pax","CANT PAX","Fec.In","Fec.Out","NOMBRE HTL","PKT","COMPROBANTE","TOTAL $","TOTAL U$S","USD BILLETES",pctLabel,"NETO"];
+  $("#tbl thead").innerHTML = "<tr>"+cols.map(h=>"<th>"+h+"</th>").join("")+"</tr>";
+  const show = m.out.slice(0,14);
+  const gap = $("#gap").checked;
+  let prevRva = null;
+  $("#tbl tbody").innerHTML = show.map(r=>{
+    const sep = (gap && prevRva !== null && r["Rva"] !== prevRva)
+      ? '<tr class="sep"><td colspan="'+cols.length+'"></td></tr>' : "";
+    prevRva = r["Rva"];
+    return sep+"<tr>"+[
+    '<td class="c">'+r["Ref.Cliente"]+"</td>",
+    '<td class="c">'+r["Rva"]+"</td>",
+    "<td>"+r["Pax"]+"</td>",
+    '<td class="n">'+r["CANT PAX"]+"</td>",
+    '<td class="c">'+dstr(r["Fec.In"])+"</td>",
+    '<td class="c">'+dstr(r["Fec.Out"])+"</td>",
+    "<td>"+r["NOMBRE HTL"]+"</td>",
+    '<td class="svc">'+r["PKT"]+"</td>",
+    r["COMPROBANTE"] ? '<td class="c">'+r["COMPROBANTE"]+"</td>" : '<td class="empty">a completar</td>',
+    '<td class="n">'+fmt(r["TOTAL $"])+"</td>",
+    '<td class="n">'+fmt(r["TOTAL U$S"])+"</td>",
+    '<td class="n">'+fmt(r["USD BILLETES"])+"</td>",
+    '<td class="n">'+fmt(r._desc)+"</td>",
+    '<td class="n">'+fmt(r._neto)+"</td>"
+    ].join("")+"</tr>";
+  }).join("");
+  $("#rowcount").textContent = m.out.length > show.length
+    ? "Mostrando "+show.length+" de "+m.out.length+" filas. El Excel las incluye todas."
+    : m.out.length+" fila"+(m.out.length===1?"":"s")+".";
+
+  // banner agencias
+  const b = $("#banner");
+  if(m.agencias.length>1 && !$("#cli").value && !$("#split").checked)
+    b.innerHTML = '<div class="banner">El archivo tiene <b>'+m.agencias.length+' agencias</b> mezcladas ('+m.agencias.join(", ")+'). Elegí una arriba, o marcá <b>Una hoja por agencia</b> para separarlas.</div>';
+  else b.innerHTML = "";
+
+  $("#status").textContent = state.sample
+    ? "Cargá el reporte Costos x Reserva para habilitar la descarga."
+    : m.out.length+" servicios listos · "+nRva+(nRva===1?" reserva":" reservas");
+  $("#dl").disabled = state.sample || !m.out.length;
+  return m;
+}
+
+/* ---------- exportar ---------- */
+let saver = null, saverReady = false;
+if(window.claude && typeof claude.use === "function"){
+  claude.use("downloads").then(d => { saver = d; saverReady = true; })
+                         .catch(()=>{ saverReady = true; });
+} else { saverReady = true; }
+
+async function deliver(wb, filename){
+  const btn = $("#dl"), prev = btn.textContent;
+  const buf = XLSX.write(wb, {bookType:"xlsx", type:"array"});
+  if(saver){
+    btn.disabled = true; btn.textContent = "Confirmá la descarga…";
+    try{
+      await saver.save({filename, data:new Blob([buf])});
+      $("#status").textContent = "Archivo guardado: " + filename;
+    }catch(e){
+      const code = (e && e.code) || "";
+      $("#status").textContent =
+        code === "declined"     ? "Descarga cancelada." :
+        code === "rate_limited" ? "Ya hay una descarga esperando confirmación." :
+        "No se pudo guardar el archivo (" + (code || "error") + ").";
+    }finally{ btn.disabled = false; btn.textContent = prev; render(); }
+    return;
+  }
+  const url = URL.createObjectURL(new Blob([buf],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));
+  const a = document.createElement("a");
+  a.href = url; a.download = filename; document.body.appendChild(a); a.click();
+  a.remove(); setTimeout(()=>URL.revokeObjectURL(url), 4000);
+  $("#status").textContent = "Archivo generado: " + filename;
+}
+
+function download(){
+  const m = build();
+  const pctLabel = "DESC " + (m.pct*100).toLocaleString("es-AR",{maximumFractionDigits:2}) + "%";
+  const cols = ["Ref.Cliente","Rva","Pax","CANT PAX","Fec.In","Fec.Out","NOMBRE HTL","PKT","COMPROBANTE","TOTAL $","TOTAL U$S","USD BILLETES",pctLabel,"NETO"];
+  const wb = XLSX.utils.book_new();
+
+  const groups = $("#split").checked && m.agencias.length>1
+    ? m.agencias.map(a => [a, m.out.filter(r=>r._agencia===a)])
+    : [[($("#cli").value || m.agencias[0] || "Liquidación"), m.out]];
+
+  const gap = $("#gap").checked;
+  groups.forEach(([name, rows])=>{
+    const body = [];
+    let prevRva = null;
+    rows.forEach(r=>{
+      if(gap && prevRva !== null && r["Rva"] !== prevRva) body.push(new Array(cols.length).fill(null));
+      prevRva = r["Rva"];
+      body.push([
+        r["Ref.Cliente"], r["Rva"], r["Pax"], r["CANT PAX"], r["Fec.In"], r["Fec.Out"],
+        r["NOMBRE HTL"], r["PKT"], r["COMPROBANTE"],
+        r["TOTAL $"], r["TOTAL U$S"], r["USD BILLETES"], r._desc, r._neto
+      ]);
+    });
+    const aoa = [cols].concat(body);
+    const ws = XLSX.utils.aoa_to_sheet(aoa, {cellDates:true});
+    ws["!cols"] = [{wch:20},{wch:10},{wch:18},{wch:9},{wch:11},{wch:11},{wch:26},{wch:34},{wch:22},{wch:12},{wch:12},{wch:13},{wch:11},{wch:12}];
+    ws["!freeze"] = {xSplit:0, ySplit:1};
+    ws["!autofilter"] = {ref: XLSX.utils.encode_range({s:{r:0,c:0}, e:{r:aoa.length-1, c:cols.length-1}})};
+    const R = aoa.length-1;
+    for(let i=1;i<=R;i++){
+      [4,5].forEach(cx=>{ const cell=ws[XLSX.utils.encode_cell({r:i,c:cx})]; if(cell) cell.z="dd/mm/yyyy"; });
+      [9,10,11,12,13].forEach(cx=>{ const cell=ws[XLSX.utils.encode_cell({r:i,c:cx})]; if(cell && cell.v!==null) cell.z="#,##0.00"; });
+    }
+    XLSX.utils.book_append_sheet(wb, ws, String(name).replace(/[\\\/\?\*\[\]:]/g,"").slice(0,31) || "Hoja");
+  });
+
+  const per = txt($("#per").value).replace(/[^\w\sáéíóúÁÉÍÓÚñÑ-]/g,"").replace(/\s+/g,"_");
+  deliver(wb, "Liquidacion_detallada"+(per?"_"+per:"")+".xlsx");
+}
+
+/* ---------- carga de archivos ---------- */
+function loadA(file){
+  readSheet(file,(e,data)=>{
+    if(e || !data || !data.length){ showError("No se pudo leer <b>"+file.name+"</b>. Verificá que sea el Excel exportado desde CostosReservas."); return; }
+    const need = ["Rva","Servicio","Moneda","Venta","Comision"];
+    const miss = need.filter(k => !(k in data[0]));
+    if(miss.length){
+      showError("El archivo <b>"+file.name+"</b> no parece ser <b>Costos x Reserva</b>: faltan las columnas <code>"+miss.join("</code>, <code>")+"</code>. Exportalo con el ícono verde de Excel desde la pantalla CostosReservas.");
+      return;
+    }
+    showError("");
+    state.rows = data; state.sample = false; state.fileA = file.name;
+    $("#dropA").classList.add("filled");
+    $("#fileA").textContent = file.name+" · "+data.length+" filas";
+    const ag = [...new Set(data.map(r=>txt(r.NombreCliente)).filter(Boolean))].sort();
+    $("#cli").innerHTML = '<option value="">Todas las del archivo</option>' + ag.map(a=>'<option>'+a+'</option>').join("");
+    render();
+  });
+}
+
+const pad = (v,n) => txt(v).replace(/\D/g,"").padStart(n,"0");
+
+function loadB(file){
+  readSheet(file,(e,data)=>{
+    if(e || !data || !data.length){ showError("No se pudo leer <b>"+file.name+"</b>."); return; }
+    const c = data[0];
+    const esFacturas = ("Numero" in c) && ("Tipo_Fact" in c) && ("Rva" in c);
+    const esSaldo    = ("Reserva" in c) && ("MonedaComprobante" in c);
+    if(!esFacturas && !esSaldo){
+      showError("El archivo <b>"+file.name+"</b> no es ni <b>Facturas Cliente</b> (necesita <code>Rva</code>, <code>Tipo_Fact</code>, <code>Numero</code>) ni <b>Saldo Cliente</b> (necesita <code>Reserva</code>, <code>MonedaComprobante</code>).");
+      return;
+    }
+    showError("");
+    const map = {}; let sinNro = 0, noEmitidas = 0;
+
+    if(esFacturas){
+      data.forEach(r=>{
+        const n = txt(r.Numero).replace(/\D/g,"");
+        const emitida = n && n !== "0";
+        if(!emitida){ sinNro++; if(/no\s*emitid/i.test(txt(r.Estado))) noEmitidas++; }
+        map[txt(r.Rva)+"|"+txt(r.Moneda).toUpperCase()] = emitida
+          ? [txt(r.Tipo_Comp), txt(r.Tipo_Fact), pad(r.Sucursal,4), pad(r.Numero,8)].filter(Boolean).join(" ")
+          : "";
+      });
+    } else {
+      data.forEach(r=>{
+        const nro = txt(r.nro_comp).replace(/^[A-Za-z]?0+$/,"");
+        const val = nro ? (txt(r.tipo_comp)+" "+nro).trim() : "";
+        if(!val) sinNro++;
+        map[txt(r.Reserva)+"|"+txt(r.MonedaComprobante).toUpperCase()] = val;
+      });
+    }
+
+    state.comp = map; state.fileB = file.name;
+    state.compTipo = esFacturas ? "Facturas Cliente" : "Saldo Cliente";
+    state.compSinNro = sinNro; state.compNoEmitidas = noEmitidas;
+    $("#dropB").classList.add("filled");
+    $("#fileB").textContent = file.name + " · " + state.compTipo + " · " + Object.keys(map).length
+      + " facturas" + (sinNro ? " · " + sinNro + " sin numerar" : "");
+    render();
+  });
+}
+
+/* ---------- eventos ---------- */
+function wire(drop, input, loader){
+  const d = $(drop), i = $(input);
+  d.addEventListener("click", ()=>i.click());
+  d.addEventListener("keydown", e=>{ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); i.click(); }});
+  d.addEventListener("dragover", e=>{ e.preventDefault(); d.style.borderColor="var(--accent)"; });
+  d.addEventListener("dragleave", ()=>{ d.style.borderColor=""; });
+  d.addEventListener("drop", e=>{
+    e.preventDefault(); d.style.borderColor="";
+    if(e.dataTransfer.files[0]) loader(e.dataTransfer.files[0]);
+  });
+  i.addEventListener("change", ()=>{ if(i.files[0]) loader(i.files[0]); });
+}
+wire("#dropA","#inA",loadA);
+wire("#dropB","#inB",loadB);
+
+["#pct","#cli","#split","#zeros","#gap"].forEach(s=>$(s).addEventListener("input",render));
+$("#dl").addEventListener("click",download);
+$("#reset").addEventListener("click",()=>{
+  state.rows=null; state.comp=null; state.sample=true; state.compNoEmitidas=0; state.compSinNro=0;
+  $("#dropA").classList.remove("filled"); $("#dropB").classList.remove("filled");
+  $("#fileA").textContent="Ningún archivo — se muestran datos de ejemplo";
+  $("#fileB").textContent="Sin cruce — la columna Comprobante queda vacía";
+  $("#inA").value=""; $("#inB").value=""; $("#cli").innerHTML='<option value="">Todas las del archivo</option>';
+  showError(""); render();
+});
+
+render();
+</script>
+</body>
+</html>
