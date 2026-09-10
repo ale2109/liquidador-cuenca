@@ -17,12 +17,16 @@ Todo el procesamiento ocurre en el navegador. Los archivos Excel nunca se suben 
 El importe facturado de cada servicio se calcula como:
 
 ```
-Total = Venta − Comisión + IvaVenta + Impuesto
+Total = (Venta − Comisión + IvaVenta + Impuesto) ÷ Cambio Venta
 ```
 
 Verificado contra liquidaciones impresas y contra los importes facturados en el reporte SaldoCliente.
 
-> **Importante:** la columna `Venta` por sí sola **no** es lo que se factura. En algunos servicios la comisión representa más de la mitad del importe bruto.
+Dos advertencias sobre los datos de origen:
+
+> La columna `Venta` por sí sola **no** es lo que se factura. En algunos servicios la comisión representa más de la mitad del importe bruto.
+
+> `Venta` viene expresada en la moneda de la reserva, no en la del servicio. La conversión usa `Cambio Venta`, que es la cotización con la que se cargó **ese ítem** — no la de la reserva ni la del comprobante, que difieren. Si el reporte se emite sin esa columna, la herramienta lo detecta y avisa en vez de generar importes sin convertir.
 
 ## Códigos de moneda
 
@@ -31,6 +35,7 @@ Verificado contra liquidaciones impresas y contra los importes facturados en el 
 | `D` | TOTAL U$S (dólar divisa) |
 | `B` | USD BILLETES (DOB, dólar billete) |
 | `P` | TOTAL $ (ARS) |
+| `R` | TOTAL R$ (BRL) |
 
 ## Reglas de armado
 
