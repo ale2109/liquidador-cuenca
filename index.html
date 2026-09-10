@@ -152,7 +152,7 @@ img{max-width:100%}
     <h1>Liquidador Cuenca</h1>
     <p>Convierte el reporte <b>Costos&nbsp;x&nbsp;Reserva</b> de Serene al formato de liquidación por servicio que piden las agencias, y calcula el descuento pactado.</p>
   </div>
-  <div class="formula">Total = Venta − Comisión + IvaVenta + Impuesto</div>
+  <div class="formula">Total = (Venta − Comisión + IvaVenta + Impuesto) ÷ <b>Cambio Venta</b></div>
 </header>
 
 <section>
@@ -212,17 +212,18 @@ img{max-width:100%}
 </div>
 
 <footer>
-  <span><b>Monedas</b> &nbsp;<code>D</code>→ Total U$S &nbsp;<code>B</code>→ USD Billetes (DOB) &nbsp;<code>P</code>→ Total $ (ARS)</span>
+  <span><b>Monedas</b> &nbsp;<code>P</code>→ Total $ &nbsp;<code>D</code>→ Total U$S &nbsp;<code>B</code>→ USD Billetes &nbsp;<code>R</code>→ Total R$</span>
   <span><b>Hotel</b> &nbsp;fila <code>Tipo_Serv = HO</code> → cabecera, no ítem</span>
   <span><b>Comprobante</b> &nbsp;<code>Tipo_Comp + Tipo_Fact + Sucursal + Numero</code></span>
+  <span><b>Cotización</b> &nbsp;por ítem, columna <code>Cambio Venta</code></span>
 </footer>
 </div>
 
 <script>
 "use strict";
 const $ = s => document.querySelector(s);
-const MON = { D:"TOTAL U$S", B:"USD BILLETES", P:"TOTAL $" };
-const state = { rows:null, comp:null, sample:true, fileA:"", fileB:"" };
+const MON = { P:"TOTAL $", D:"TOTAL U$S", B:"USD BILLETES", R:"TOTAL R$" };
+const state = { rows:null, comp:null, ref:null, sample:true, fileA:"", fileB:"" };
 
 /* ---------- ejemplo embebido: reserva IP1457 (cliente SETOURS), verificada contra su liquidación ---------- */
 const SAMPLE = [
@@ -243,7 +244,7 @@ const SAMPLE = [
   Rva:"IP1457", Rva_Agcia:"LGBB101345", ApePaxTitular:"IS 19 2026 V",
   Can_adu:24, Can_chd:0, Can_inf:0,
   Fecha_In:new Date(2026,7,10), Fecha_Out:new Date(2026,7,12),
-  Servicio:r[0], Moneda:r[1], Venta:r[2], Comision:r[3], IvaVenta:r[4], Impuesto:r[5],
+  Servicio:r[0], Moneda:r[1], Venta:r[2], Comision:r[3], IvaVenta:r[4], Impuesto:r[5], "Cambio Venta":1,
   Tipo_Serv:r[6], NombreCliente:"SETOURS S A"
 }));
 
@@ -290,13 +291,17 @@ function build(){
     }
   });
 
-  const out = [], issues = { badMon:new Set(), noHotel:new Set(), multiHotel:[], noComp:new Set(), zeroed:0 };
-  const totals = { P:0, D:0, B:0 }, byRva = {};
+  const out = [], issues = { badMon:new Set(), noHotel:new Set(), multiHotel:[], noComp:new Set(), sinTC:new Set(), zeroed:0 };
+  const totals = { P:0, D:0, B:0, R:0 }, byRva = {};
 
   rows.sort((a,b)=> txt(a.Rva).localeCompare(txt(b.Rva)) || ((a.Fecha_In||0)-(b.Fecha_In||0)))
       .forEach(r=>{
     const tipo = txt(r.Tipo_Serv), rva = txt(r.Rva), mon = txt(r.Moneda).toUpperCase();
-    const total = r2(num(r.Venta) - num(r.Comision) + num(r.IvaVenta) + num(r.Impuesto));
+    const bruto = num(r.Venta) - num(r.Comision) + num(r.IvaVenta) + num(r.Impuesto);
+    const tc = ("Cambio Venta" in r) ? num(r["Cambio Venta"]) : 1;
+    const sinTC = !tc;
+    if(sinTC && bruto) issues.sinTC.add(rva);
+    const total = sinTC ? 0 : r2(bruto / tc);
 
     if(tipo==="HO" && total===0) return;                 // alojamiento referencial
     if(total===0 && !keepZeros){ issues.zeroed++; return; }
@@ -308,8 +313,9 @@ function build(){
     const comp = state.comp ? (state.comp[rva+"|"+mon] || "") : "";
     if(state.comp && !comp) issues.noComp.add(rva);
 
+    const conocida = !!MON[mon] && !sinTC;
     const rec = {
-      "Ref.Cliente": txt(r.Rva_Agcia),
+      "Ref.Cliente": (state.ref && state.ref[rva]) || txt(r.Rva_Agcia),
       "Rva": rva,
       "Pax": txt(r.ApePaxTitular),
       "CANT PAX": num(r.Can_adu)+num(r.Can_chd)+num(r.Can_inf),
@@ -321,8 +327,9 @@ function build(){
       "TOTAL $": mon==="P" ? total : null,
       "TOTAL U$S": mon==="D" ? total : null,
       "USD BILLETES": mon==="B" ? total : null,
-      "_desc": r2(total*pct),
-      "_neto": r2(total*(1-pct)),
+      "TOTAL R$": mon==="R" ? total : null,
+      "_desc": conocida ? r2(total*pct) : null,
+      "_neto": conocida ? r2(total*(1-pct)) : null,
       "_agencia": txt(r.NombreCliente)
     };
     out.push(rec);
@@ -330,7 +337,8 @@ function build(){
     byRva[rva] = (byRva[rva]||0) + total;
   });
 
-  return { out, issues, totals, byRva, pct, agencias:[...new Set(rows.map(r=>txt(r.NombreCliente)).filter(Boolean))] };
+  const tieneTC = state.sample || (src.length>0 && ("Cambio Venta" in src[0]));
+  return { out, issues, totals, byRva, pct, tieneTC, agencias:[...new Set(rows.map(r=>txt(r.NombreCliente)).filter(Boolean))] };
 }
 
 /* ---------- render ---------- */
@@ -342,10 +350,11 @@ function render(){
   // tiles
   $("#tiles").innerHTML = [
     ['Servicios', m.out.length, nRva + (nRva===1?" reserva":" reservas"), false],
+    ['Total $', fmt(m.totals.P), 'moneda P (ARS)', false],
     ['Total U$S', fmt(m.totals.D), 'moneda D', false],
     ['USD Billetes', fmt(m.totals.B), 'moneda B (DOB)', false],
-    ['Total $', fmt(m.totals.P), 'moneda P (ARS)', false],
-    [pctLabel, fmt(r2((m.totals.D+m.totals.B+m.totals.P)*m.pct)), 'sobre el total facturado', true]
+    ['Total R$', fmt(m.totals.R), 'moneda R (BRL)', false],
+    [pctLabel, fmt(r2((m.totals.D+m.totals.B+m.totals.P+m.totals.R)*m.pct)), 'sobre el total facturado', true]
   ].map(t => '<div class="tile'+(t[3]?' hi':'')+'"><div class="k">'+t[0]+'</div><div class="v">'+t[1]+'</div><div class="s">'+t[2]+'</div></div>').join("");
 
   // checks
@@ -355,8 +364,12 @@ function render(){
   if(state.sample) push("warn","Datos de ejemplo.","Es la reserva IP1457 de SETOURS, verificada contra su liquidación. Cargá tu reporte para trabajar con datos reales.");
   else push("ok","Reporte cargado.", m.out.length+" servicios en "+nRva+(nRva===1?" reserva":" reservas")+".");
 
-  if(m.issues.badMon.size) push("bad","Moneda no reconocida: "+[...m.issues.badMon].join(", ")+".","Esos importes quedan fuera de las tres columnas. Verificá el código con administración.");
-  else push("ok","Monedas correctas.","Todos los servicios cayeron en D, B o P.");
+  if(!m.tieneTC) push("bad","El reporte no trae la columna <code>Cambio Venta</code>.","Sin ella, los servicios en una moneda distinta a la de la reserva salen con el importe sin convertir. Volvé a emitir el CostoReserva con esa columna.");
+  else if(m.issues.sinTC.size) push("bad","Cotización en cero: "+[...m.issues.sinTC].slice(0,6).join(", ")+".","Esas filas quedan sin importe. Revisá la cotización de venta de esos ítems en el sistema.");
+  else push("ok","Cotizaciones aplicadas.","Cada importe se convirtió con el <code>Cambio Venta</code> de su propio ítem.");
+
+  if(m.issues.badMon.size) push("bad","Moneda no reconocida: "+[...m.issues.badMon].join(", ")+".","Esas filas quedan sin importe y sin descuento, para que el error se vea. Verificá el código con administración.");
+  else push("ok","Monedas correctas.","Todos los servicios cayeron en $, U$S, billetes o R$.");
 
   if(!state.comp) push("warn","Comprobante sin completar.","Cargá el reporte Facturas Cliente para cruzarlo, o completá la columna a mano en el Excel.");
   else if(state.compNoEmitidas) push("bad","Hay "+state.compNoEmitidas+" factura(s) sin emitir.","Una factura no emitida no tiene número. Emitilas en Serene y volvé a bajar el reporte — el número aparece solo.");
@@ -371,7 +384,7 @@ function render(){
   $("#checks").innerHTML = c.join("");
 
   // tabla
-  const cols = ["Ref.Cliente","Rva","Pax","CANT PAX","Fec.In","Fec.Out","NOMBRE HTL","PKT","COMPROBANTE","TOTAL $","TOTAL U$S","USD BILLETES",pctLabel,"NETO"];
+  const cols = ["Ref.Cliente","Rva","Pax","CANT PAX","Fec.In","Fec.Out","NOMBRE HTL","PKT","COMPROBANTE","TOTAL $","TOTAL U$S","USD BILLETES","TOTAL R$",pctLabel,"NETO"];
   $("#tbl thead").innerHTML = "<tr>"+cols.map(h=>"<th>"+h+"</th>").join("")+"</tr>";
   const show = m.out.slice(0,14);
   const gap = $("#gap").checked;
@@ -393,6 +406,7 @@ function render(){
     '<td class="n">'+fmt(r["TOTAL $"])+"</td>",
     '<td class="n">'+fmt(r["TOTAL U$S"])+"</td>",
     '<td class="n">'+fmt(r["USD BILLETES"])+"</td>",
+    '<td class="n">'+fmt(r["TOTAL R$"])+"</td>",
     '<td class="n">'+fmt(r._desc)+"</td>",
     '<td class="n">'+fmt(r._neto)+"</td>"
     ].join("")+"</tr>";
@@ -448,7 +462,7 @@ async function deliver(wb, filename){
 function download(){
   const m = build();
   const pctLabel = "DESC " + (m.pct*100).toLocaleString("es-AR",{maximumFractionDigits:2}) + "%";
-  const cols = ["Ref.Cliente","Rva","Pax","CANT PAX","Fec.In","Fec.Out","NOMBRE HTL","PKT","COMPROBANTE","TOTAL $","TOTAL U$S","USD BILLETES",pctLabel,"NETO"];
+  const cols = ["Ref.Cliente","Rva","Pax","CANT PAX","Fec.In","Fec.Out","NOMBRE HTL","PKT","COMPROBANTE","TOTAL $","TOTAL U$S","USD BILLETES","TOTAL R$",pctLabel,"NETO"];
   const wb = XLSX.utils.book_new();
 
   const groups = $("#split").checked && m.agencias.length>1
@@ -465,18 +479,18 @@ function download(){
       body.push([
         r["Ref.Cliente"], r["Rva"], r["Pax"], r["CANT PAX"], r["Fec.In"], r["Fec.Out"],
         r["NOMBRE HTL"], r["PKT"], r["COMPROBANTE"],
-        r["TOTAL $"], r["TOTAL U$S"], r["USD BILLETES"], r._desc, r._neto
+        r["TOTAL $"], r["TOTAL U$S"], r["USD BILLETES"], r["TOTAL R$"], r._desc, r._neto
       ]);
     });
     const aoa = [cols].concat(body);
     const ws = XLSX.utils.aoa_to_sheet(aoa, {cellDates:true});
-    ws["!cols"] = [{wch:20},{wch:10},{wch:18},{wch:9},{wch:11},{wch:11},{wch:26},{wch:34},{wch:22},{wch:12},{wch:12},{wch:13},{wch:11},{wch:12}];
+    ws["!cols"] = [{wch:20},{wch:10},{wch:18},{wch:9},{wch:11},{wch:11},{wch:26},{wch:34},{wch:22},{wch:12},{wch:12},{wch:13},{wch:12},{wch:11},{wch:12}];
     ws["!freeze"] = {xSplit:0, ySplit:1};
     ws["!autofilter"] = {ref: XLSX.utils.encode_range({s:{r:0,c:0}, e:{r:aoa.length-1, c:cols.length-1}})};
     const R = aoa.length-1;
     for(let i=1;i<=R;i++){
       [4,5].forEach(cx=>{ const cell=ws[XLSX.utils.encode_cell({r:i,c:cx})]; if(cell) cell.z="dd/mm/yyyy"; });
-      [9,10,11,12,13].forEach(cx=>{ const cell=ws[XLSX.utils.encode_cell({r:i,c:cx})]; if(cell && cell.v!==null) cell.z="#,##0.00"; });
+      [9,10,11,12,13,14].forEach(cx=>{ const cell=ws[XLSX.utils.encode_cell({r:i,c:cx})]; if(cell && cell.v!==null) cell.z="#,##0.00"; });
     }
     XLSX.utils.book_append_sheet(wb, ws, String(name).replace(/[\\\/\?\*\[\]:]/g,"").slice(0,31) || "Hoja");
   });
@@ -490,12 +504,14 @@ function loadA(file){
   readSheet(file,(e,data)=>{
     if(e || !data || !data.length){ showError("No se pudo leer <b>"+file.name+"</b>. Verificá que sea el Excel exportado desde CostosReservas."); return; }
     const need = ["Rva","Servicio","Moneda","Venta","Comision"];
+    if(!("Cambio Venta" in data[0]))
+      showError("El archivo <b>"+file.name+"</b> no trae la columna <code>Cambio Venta</code>. Sin ella los importes en otra moneda salen sin convertir. Volvé a emitirlo desde CostosReservas con esa columna activada.");
+    else showError("");
     const miss = need.filter(k => !(k in data[0]));
     if(miss.length){
       showError("El archivo <b>"+file.name+"</b> no parece ser <b>Costos x Reserva</b>: faltan las columnas <code>"+miss.join("</code>, <code>")+"</code>. Exportalo con el ícono verde de Excel desde la pantalla CostosReservas.");
       return;
     }
-    showError("");
     state.rows = data; state.sample = false; state.fileA = file.name;
     $("#dropA").classList.add("filled");
     $("#fileA").textContent = file.name+" · "+data.length+" filas";
@@ -530,11 +546,14 @@ function loadB(file){
           : "";
       });
     } else {
+      state.ref = {};
       data.forEach(r=>{
         const nro = txt(r.nro_comp).replace(/^[A-Za-z]?0+$/,"");
         const val = nro ? (txt(r.tipo_comp)+" "+nro).trim() : "";
         if(!val) sinNro++;
         map[txt(r.Reserva)+"|"+txt(r.MonedaComprobante).toUpperCase()] = val;
+        const rc = txt(r.RefCliente);
+        if(rc) state.ref[txt(r.Reserva)] = rc;
       });
     }
 
@@ -567,7 +586,7 @@ wire("#dropB","#inB",loadB);
 ["#pct","#cli","#split","#zeros","#gap"].forEach(s=>$(s).addEventListener("input",render));
 $("#dl").addEventListener("click",download);
 $("#reset").addEventListener("click",()=>{
-  state.rows=null; state.comp=null; state.sample=true; state.compNoEmitidas=0; state.compSinNro=0;
+  state.rows=null; state.comp=null; state.ref=null; state.sample=true; state.compNoEmitidas=0; state.compSinNro=0;
   $("#dropA").classList.remove("filled"); $("#dropB").classList.remove("filled");
   $("#fileA").textContent="Ningún archivo — se muestran datos de ejemplo";
   $("#fileB").textContent="Sin cruce — la columna Comprobante queda vacía";
